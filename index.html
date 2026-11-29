@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Maze Game</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+html,body{margin:0;height:100%;background:#000;color:#fff;font-family:Arial,sans-serif;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column;align-items:center}
+.screen{display:none;flex:1;width:100%;max-width:480px;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:16px}
+.screen.on{display:flex}
+h1{color:#ff0;margin:0 0 10px;letter-spacing:2px}
+.btn{width:80%;max-width:300px;padding:18px;border:5px solid #ff0;background:#000;color:#fff;font-size:20px;border-radius:6px;cursor:pointer}
+.btn:active{background:#332}
+.btn.cy{border-color:#0ff;color:#0ff}
+.lbl{color:silver;font-size:16px}
+.row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.sw{width:44px;height:44px;border:3px solid #444;cursor:pointer}
+.sw.sel{border-color:#fff}
+.shp{width:64px;height:64px;background:#222;border:3px solid #444;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.shp.sel{border-color:#fff}
+#prev{background:#111}
+#gameScreen{padding:0;gap:0;justify-content:flex-start}
+#hud{width:100%;display:flex;justify-content:space-between;padding:6px 12px;font-size:18px;font-weight:bold;height:34px}
+#cv{flex:0 0 auto;background:#000;display:block}
+#pad{flex:1;width:100%;display:flex;align-items:center;justify-content:center;min-height:130px}
+#padgrid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);gap:6px;width:min(100%,190px);aspect-ratio:1}
+.ab{background:#222;border:3px solid #ff0;color:#ff0;font-size:26px;border-radius:10px;display:flex;align-items:center;justify-content:center}
+.ab.p{background:#554}
+#toast{position:absolute;top:56px;left:50%;transform:translateX(-50%);background:#000c;border:2px solid #0ff;color:#0ff;padding:6px 14px;border-radius:8px;font-size:16px;display:none;pointer-events:none;white-space:nowrap}
+#endTitle{font-size:34px;font-weight:bold}
+body.win{background:#063}body.lose{background:#600}
+</style></head><body>
+<div id="app">
+ <div class="screen on" id="menu">
+  <h1>MAZE GAME</h1>
+  <button class="btn" id="bStart">Start the game</button>
+  <button class="btn" id="bSet">Setting</button>
+  <button class="btn" id="bExit">Exit</button>
+  <div class="lbl" id="exitMsg"></div>
+ </div>
+ <div class="screen" id="settings">
+  <div class="lbl">《Your character》</div>
+  <canvas id="prev" width="120" height="120"></canvas>
+  <div class="lbl">character's color</div>
+  <div class="row" id="colors"></div>
+  <div class="lbl">character's shape</div>
+  <div class="row" id="shapes"></div>
+  <button class="btn cy" id="bBack">Back ●</button>
+ </div>
+ <div class="screen" id="gameScreen">
+  <div id="hud"><span id="hLives"></span><span id="hKey"></span><span id="hTime"></span></div>
+  <canvas id="cv"></canvas>
+  <div id="pad"><div id="padgrid">
+   <div></div><div class="ab" data-d="up">▲</div><div></div>
+   <div class="ab" data-d="left">◀</div><div></div><div class="ab" data-d="right">▶</div>
+   <div></div><div class="ab" data-d="down">▼</div><div></div></div></div>
+  <div id="toast"></div>
+ </div>
+ <div class="screen" id="end">
+  <div id="endTitle"></div><div class="lbl" id="endSub"></div>
+  <button class="btn cy" id="bAgain">play again</button>
+  <button class="btn cy" id="bMenu">menu</button>
+ </div>
+</div>
+<script>
+(function(){
+"use strict";
+const MAP=[
+"###########",
+"#S..#.....#",
+"#.#.#.###.#",
+"#.#...#...#",
+"#.#####.###",
+"#.....#...#",
+"###.#.#.#.#",
+"#...#.#.#.#",
+"#.#.#...#.#",
+"#.#.#####.#",
+"#.#.....#.#",
+"#.#####.#.#",
+"#K......#.#",
+"#####D#####",
+"#W..G.....#"];
+const R=MAP.length,C=MAP[0].length;
+const MONS=[[1,7],[5,2],[12,4],[10,5],[14,7],[3,4]]; // [row,col] patrol start
+const COLORS=["red","blue","orange","darkgreen","deeppink","slategray","indigo"];
+const START_LIVES=3,START_TIME=200,GEM_TIME=100;
+const SPEED=4.2,HALF=0.27,MSPEED=2.2,MHALF=0.28;
+let set={color:"red",shape:"square"};
+try{const s=JSON.parse(localStorage.getItem("mazeSet"));if(s&&COLORS.includes(s.color))set=s}catch(e){}
+const $=id=>document.getElementById(id);
+function show(id){document.querySelectorAll(".screen").forEach(e=>e.classList.toggle("on",e.id===id));document.body.className=""}
+// ---------- shapes
+function drawShape(ctx,shape,color,cx,cy,s){ // s = full size
+ ctx.fillStyle=color;ctx.beginPath();
+ if(shape==="square")ctx.rect(cx-s/2,cy-s/2,s,s);
+ else if(shape==="triangle"){ctx.moveTo(cx,cy-s/2);ctx.lineTo(cx+s/2,cy+s/2);ctx.lineTo(cx-s/2,cy+s/2);ctx.closePath()}
+ else ctx.arc(cx,cy,s/2,0,7);
+ ctx.fill();
+}
+// ---------- settings
+function drawPrev(){const c=$("prev").getContext("2d");c.clearRect(0,0,120,120);drawShape(c,set.shape,set.color,60,60,90)}
+function buildSettings(){
+ const cr=$("colors");cr.innerHTML="";
+ COLORS.forEach(col=>{const d=document.createElement("div");d.className="sw"+(col===set.color?" sel":"");d.style.background=col;d.onclick=()=>{set.color=col;save();buildSettings()};cr.appendChild(d)});
+ const sr=$("shapes");sr.innerHTML="";
+ ["square","triangle","circle"].forEach(sh=>{const d=document.createElement("div");d.className="shp"+(sh===set.shape?" sel":"");const cv=document.createElement("canvas");cv.width=cv.height=48;drawShape(cv.getContext("2d"),sh,"gainsboro",24,24,38);d.appendChild(cv);d.onclick=()=>{set.shape=sh;save();buildSettings()};sr.appendChild(d)});
+ drawPrev();
+}
+function save(){try{localStorage.setItem("mazeSet",JSON.stringify(set))}catch(e){}}
+// ---------- game state
+const cv=$("cv"),ctx=cv.getContext("2d");
+const T=32;cv.width=C*T;cv.height=R*T;
+let g=null,raf=0,last=0;
+function cellAt(r,c){if(r<0||c<0||r>=R||c>=C)return"#";return MAP[r][c]}
+function newGame(){
+ g={lives:START_LIVES,time:START_TIME,keys:0,gems:0,doorOpen:false,state:"play",inv:0,px:1.5,py:1.5,
+    key:null,gem:null,win:null,door:null,mons:[],toastT:0};
+ for(let r=0;r<R;r++)for(let c=0;c<C;c++){const ch=MAP[r][c];
+  if(ch==="K")g.key={x:c+.5,y:r+.5};if(ch==="G")g.gem={x:c+.5,y:r+.5};
+  if(ch==="W")g.win={r,c};if(ch==="D")g.door={r,c};}
+ MONS.forEach(([r,c],i)=>{
+  const horiz=!(cellAt(r,c-1)==="#"&&cellAt(r,c+1)==="#");
+  g.mons.push({x:c+.5,y:r+.5,dx:horiz?(i%2?-1:1):0,dy:horiz?0:1});});
+ updateHud();
+}
+function solid(r,c){const ch=cellAt(r,c);if(ch==="#")return true;if(ch==="D"&&!g.doorOpen)return true;return false}
+function boxHit(x,y,h){
+ for(let r=Math.floor(y-h);r<=Math.floor(y+h);r++)for(let c=Math.floor(x-h);c<=Math.floor(x+h);c++)if(solid(r,c))return true;return false}
+const dirs={left:false,right:false,up:false,down:false};
+function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";g.toastT=2.2}
+function updateHud(){
+ $("hLives").textContent="❤ "+g.lives+" lives";
+ $("hKey").textContent=g.doorOpen?"🚪 open":(g.keys?"🔑 1":"🔑 0")+" 💎 "+g.gems;
+ $("hKey").textContent="Key "+g.keys+"  Gem "+g.gems;
+ const t=Math.max(0,Math.ceil(g.time));$("hTime").textContent="⏱ "+t;
+ $("hTime").style.color=t<=20?"#f55":"#fff";
+}
+function hurt(why){
+ g.lives--;g.inv=1.5;
+ g.px=1.5;g.py=1.5;
+ if(g.lives<=0){updateHud();end(false,"No lives left");return}
+ toast(why);updateHud();
+}
+function end(won,sub){
+ g.state=won?"won":"lost";cancelAnimationFrame(raf);
+ $("endTitle").textContent=won?"You win 🏆":"You lose";
+ $("endTitle").style.color=won?"#6f6":"#faa";
+ $("endSub").textContent=sub||"";
+ show("end");document.body.className=won?"win":"lose";
+}
+function step(dt){
+ if(g.state!=="play")return;
+ dt=Math.min(dt,0.05);
+ g.time-=dt;if(g.time<=0){g.time=0;updateHud();end(false,"Time finished");return}
+ if(g.inv>0)g.inv-=dt;
+ if(g.toastT>0){g.toastT-=dt;if(g.toastT<=0)$("toast").style.display="none"}
+ // player
+ let vx=(dirs.right?1:0)-(dirs.left?1:0),vy=(dirs.down?1:0)-(dirs.up?1:0);
+ if(vx&&vy){vx*=.7071;vy*=.7071}
+ let nx=g.px+vx*SPEED*dt;
+ if(!boxHit(nx,g.py,HALF))g.px=nx;
+ let ny=g.py+vy*SPEED*dt;
+ if(!boxHit(g.px,ny,HALF))g.py=ny;
+ // door: touching with key opens it
+ if(g.door&&!g.doorOpen){
+  const dc=g.door.c+.5,dr=g.door.r+.5;
+  if(Math.abs(g.px-dc)<0.5+HALF+.12&&Math.abs(g.py-dr)<0.5+HALF+.12){
+   if(g.keys>0){g.keys--;g.doorOpen=true;toast("🔑 Door opened!")}
+   else if(!g.doorHint||g.doorHint<=0){toast("🚪 Need the key first");g.doorHint=2}}}
+ if(g.doorHint>0)g.doorHint-=dt;
+ // key / gem
+ if(g.key&&Math.hypot(g.px-g.key.x,g.py-g.key.y)<.5){g.key=null;g.keys=1;toast("🔑 Got the key!")}
+ if(g.gem&&Math.hypot(g.px-g.gem.x,g.py-g.gem.y)<.5){g.gem=null;g.gems=1;g.time+=GEM_TIME;g.lives++;toast("💎 +100 sec and +1 life!")}
+ // win
+ if(g.win&&Math.abs(g.px-(g.win.c+.5))<.4&&Math.abs(g.py-(g.win.r+.5))<.4){
+  if(g.gems>0){updateHud();end(true,"Time left: "+Math.ceil(g.time)+" sec");return}
+  else if(!g.winHint||g.winHint<=0){toast("💎 Take the gem first");g.winHint=2}}
+ if(g.winHint>0)g.winHint-=dt;
+ // monsters
+ for(const m of g.mons){
+  const nx2=m.x+m.dx*MSPEED*dt,ny2=m.y+m.dy*MSPEED*dt;
+  if(boxHit(nx2,ny2,MHALF)){m.dx=-m.dx;m.dy=-m.dy}else{m.x=nx2;m.y=ny2}
+  if(g.inv<=0&&Math.abs(m.x-g.px)<HALF+MHALF-.04&&Math.abs(m.y-g.py)<HALF+MHALF-.04){hurt("👾 A monster got you!");break}
+ }
+ updateHud();
+}
+function render(now){
+ ctx.fillStyle="#000";ctx.fillRect(0,0,cv.width,cv.height);
+ for(let r=0;r<R;r++)for(let c=0;c<C;c++){const ch=MAP[r][c];
+  if(ch==="#"){ctx.fillStyle="#ff0";ctx.fillRect(c*T+2,r*T+2,T-4,T-4);ctx.fillStyle="#a90";ctx.fillRect(c*T+2,r*T+T-6,T-4,4)}
+  else if(ch==="D"&&!g.doorOpen){ctx.fillStyle="#7a4a1e";ctx.fillRect(c*T,r*T,T,T);ctx.strokeStyle="#3b240d";ctx.lineWidth=3;ctx.strokeRect(c*T+2,r*T+2,T-4,T-4);ctx.fillStyle="#fc6";ctx.beginPath();ctx.arc(c*T+T*.75,r*T+T/2,3,0,7);ctx.fill()}
+  else if(ch==="W"){ctx.fillStyle=g.gems?"#0c4":"#064";ctx.fillRect(c*T+3,r*T+3,T-6,T-6);ctx.fillStyle="#fff";ctx.font="bold 11px Arial";ctx.textAlign="center";ctx.fillText("WIN",c*T+T/2,r*T+T/2+4)}
+ }
+ const pulse=1+.12*Math.sin(now/200);
+ if(g.key){ctx.strokeStyle="#fd0";ctx.fillStyle="#fd0";ctx.lineWidth=3;const kx=g.key.x*T,ky=g.key.y*T;ctx.beginPath();ctx.arc(kx-6,ky,5,0,7);ctx.stroke();ctx.beginPath();ctx.moveTo(kx-1,ky);ctx.lineTo(kx+9,ky);ctx.moveTo(kx+5,ky);ctx.lineTo(kx+5,ky+5);ctx.moveTo(kx+9,ky);ctx.lineTo(kx+9,ky+5);ctx.stroke()}
+ if(g.gem){ctx.save();ctx.translate(g.gem.x*T,g.gem.y*T);ctx.scale(pulse,pulse);ctx.fillStyle="#3df";ctx.beginPath();ctx.moveTo(0,-11);ctx.lineTo(10,-2);ctx.lineTo(0,11);ctx.lineTo(-10,-2);ctx.closePath();ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();ctx.restore()}
+ for(const m of g.mons){const x=m.x*T,y=m.y*T;ctx.fillStyle="#b3f";ctx.beginPath();ctx.arc(x,y-2,10,Math.PI,0);ctx.lineTo(x+10,y+9);ctx.lineTo(x+5,y+5);ctx.lineTo(x,y+9);ctx.lineTo(x-5,y+5);ctx.lineTo(x-10,y+9);ctx.closePath();ctx.fill();ctx.fillStyle="#fff";ctx.fillRect(x-6,y-6,4,5);ctx.fillRect(x+2,y-6,4,5);ctx.fillStyle="#000";ctx.fillRect(x-5,y-4,2,3);ctx.fillRect(x+3,y-4,2,3)}
+ if(!(g.inv>0&&Math.floor(now/90)%2))drawShape(ctx,set.shape,set.color,g.px*T,g.py*T,HALF*2*T);
+}
+function loop(now){
+ const dt=last?(now-last)/1000:0;last=now;
+ step(dt);if(g&&g.state==="play"){render(now);raf=requestAnimationFrame(loop)}
+}
+function startGame(){newGame();show("gameScreen");$("toast").style.display="none";resize();last=0;cancelAnimationFrame(raf);render(performance.now());raf=requestAnimationFrame(loop)}
+function resize(){
+ const sc=$("gameScreen");if(!sc.classList.contains("on"))return;
+ const w=Math.min(window.innerWidth,480);
+ const avail=window.innerHeight-34-150;
+ let cw=Math.min(w,avail*C/R);cw=Math.max(cw,160);
+ cv.style.width=cw+"px";cv.style.height=(cw*R/C)+"px";
+}
+window.addEventListener("resize",resize);
+// ---------- input
+const keymap={ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down",a:"left",d:"right",w:"up",s:"down",A:"left",D:"right",W:"up",S:"down"};
+addEventListener("keydown",e=>{const d=keymap[e.key];if(d){dirs[d]=true;e.preventDefault()}});
+addEventListener("keyup",e=>{const d=keymap[e.key];if(d){dirs[d]=false;e.preventDefault()}});
+addEventListener("blur",()=>{for(const k in dirs)dirs[k]=false});
+document.querySelectorAll(".ab").forEach(b=>{
+ const d=b.dataset.d;
+ const on=e=>{e.preventDefault();dirs[d]=true;b.classList.add("p")};
+ const off=e=>{e.preventDefault();dirs[d]=false;b.classList.remove("p")};
+ b.addEventListener("pointerdown",on);b.addEventListener("pointerup",off);b.addEventListener("pointerleave",off);b.addEventListener("pointercancel",off);
+ b.addEventListener("contextmenu",e=>e.preventDefault());
+});
+$("bStart").onclick=startGame;
+$("bSet").onclick=()=>{buildSettings();show("settings")};
+$("bBack").onclick=()=>show("menu");
+$("bExit").onclick=()=>{window.close();$("exitMsg").textContent="You can close the page now 👋"};
+$("bAgain").onclick=startGame;
+$("bMenu").onclick=()=>show("menu");
+window.__g={get s(){return g},dirs,set,MAP,solid,step,startGame};
+})();
+</script></body></html>
